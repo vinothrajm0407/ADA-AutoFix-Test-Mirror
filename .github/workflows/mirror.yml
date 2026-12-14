@@ -1,0 +1,49 @@
+# Copy the GitLab and Bitbucket test shops to GitHub Pages, so AccessZen can scan
+# them: GitLab Pages needs a verified account and Bitbucket has no free hosting.
+# Runs every 5 minutes; republishes only when either repo has a new commit, so a
+# fix merged in GitLab/Bitbucket shows here within about 5-15 minutes.
+name: Mirror test shops
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch both shops
+        id: fetch
+        run: |
+          set -euo pipefail
+          git clone -q --depth 1 https://gitlab.com/vinothrajm1/ADA-AutoFix-Test-GitLab.git gl
+          git clone -q --depth 1 https://bitbucket.org/ada_test_tool/testing_tool.git bb
+          version="gitlab $(git -C gl rev-parse --short HEAD) bitbucket $(git -C bb rev-parse --short HEAD) mirror $(git rev-parse --short HEAD)"
+          live=$(curl -fsS "https://vinothrajm0407.github.io/ADA-AutoFix-Test-Mirror/version.txt" || true)
+          echo "version: $version | live: $live"
+          if [ "$version" = "$live" ] && [ "${{ github.event_name }}" = "schedule" ]; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          mkdir -p site && cp -r gl/docs site/gitlab && cp -r bb/docs site/bitbucket && cp index.html site/
+          echo "$version" > site/version.txt
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+      - if: steps.fetch.outputs.changed == 'true'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - if: steps.fetch.outputs.changed == 'true'
+        uses: actions/deploy-pages@v4
